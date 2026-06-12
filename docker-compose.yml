@@ -1,0 +1,101 @@
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      - N8N_HOST=${N8N_HOST}
+      - N8N_PROTOCOL=https
+      - N8N_PORT=5678
+      - WEBHOOK_URL=https://${N8N_HOST}/
+      - GENERIC_TIMEZONE=Asia/Bangkok
+      - N8N_SECURE_COOKIE=true
+      - TZ=Asia/Bangkok
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - autopost-net
+
+  postiz:
+    image: ghcr.io/gitroomhq/postiz-app:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5000:5000"
+    environment:
+      MAIN_URL: "https://${POSTIZ_HOST}"
+      FRONTEND_URL: "https://${POSTIZ_HOST}"
+      NEXT_PUBLIC_BACKEND_URL: "https://${POSTIZ_HOST}/api"
+      JWT_SECRET: ${POSTIZ_JWT_SECRET}
+      DATABASE_URL: "postgresql://postiz-user:${POSTIZ_DB_PASSWORD}@postiz-postgres:5432/postiz-db-local"
+      REDIS_URL: "redis://postiz-redis:6379"
+      BACKEND_INTERNAL_URL: "http://localhost:3000"
+      IS_GENERAL: "true"
+      STORAGE_PROVIDER: "local"
+      UPLOAD_DIRECTORY: "/uploads"
+      NEXT_PUBLIC_UPLOAD_DIRECTORY: "/uploads"
+    volumes:
+      - postiz_config:/config/
+      - postiz_uploads:/uploads/
+    depends_on:
+      postiz-postgres:
+        condition: service_healthy
+      postiz-redis:
+        condition: service_healthy
+    networks:
+      - autopost-net
+
+  postiz-postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postiz-user
+      POSTGRES_PASSWORD: ${POSTIZ_DB_PASSWORD}
+      POSTGRES_DB: postiz-db-local
+    volumes:
+      - postiz_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postiz-user -d postiz-db-local"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - autopost-net
+
+  postiz-redis:
+    image: redis:7.2-alpine
+    restart: unless-stopped
+    volumes:
+      - postiz_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - autopost-net
+
+  bridge:
+    build: ./bridge
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8090:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+    networks:
+      - autopost-net
+
+networks:
+  autopost-net:
+    driver: bridge
+
+volumes:
+  n8n_data:
+  postiz_config:
+  postiz_uploads:
+  postiz_postgres_data:
+  postiz_redis_data:
